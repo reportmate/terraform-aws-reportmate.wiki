@@ -72,9 +72,14 @@ docker tag ghcr.io/reportmate/reportmate-api:latest $(terraform output -raw ecr_
 docker push $(terraform output -raw ecr_api_repository_url):latest
 ```
 
-The frontend image you build yourself from
+For the frontend, build an image from
 [reportmate-app-web](https://github.com/reportmate/reportmate-app-web), tag it
-against `terraform output -raw ecr_frontend_repository_url`, and push.
+against `terraform output -raw ecr_frontend_repository_url`, and push. The
+dashboard is also published as `ghcr.io/reportmate/web` (tagged `latest` and
+with each release tag) and can be mirrored the same way as the API. That image
+is built with the Dockerfile defaults, so `NEXT_PUBLIC_DEMO_MODE` is compiled in
+as `false` and `NEXT_PUBLIC_API_BASE_URL` as empty; build your own when you need
+other build-time values.
 
 Then force a rollout on each service. The cluster is
 `<project_name>-<environment>-cluster` and the services are
@@ -123,3 +128,23 @@ defaults point at `localhost:3000`.
 extracted from a monorepo and still carry hardcoded names and paths that will
 not match a fresh deployment. Read them before running them; see
 [[Troubleshooting]].
+
+What each one does:
+
+- `deploy-api.sh [tag]` pulls `ghcr.io/reportmate/reportmate-api:<tag>`
+  (default `latest`), pushes it to the API ECR repository as both `<tag>` and
+  `latest`, and forces a new deployment of the API service.
+- `deploy-containers.sh [api|frontend|both]` (default `both`) mirrors the API
+  image the same way, reading the GHCR tag from `API_GHCR_TAG` (default
+  `latest`) and pushing it under a timestamp tag plus `latest`. For the
+  frontend it builds the dashboard with `NEXT_PUBLIC_DEMO_MODE=true` and
+  pushes it the same way.
+- `deploy-demo-loop.sh` builds the demo-loop image from
+  `scripts/Dockerfile.demo-loop` two directories above this repo (a monorepo
+  path), pushes it, and rolls the demo-loop service.
+- `status.sh` prints the Terraform outputs, the ECS services with running and
+  desired counts, and the RDS instances and ECR repositories whose names start
+  with `reportmate`.
+
+Each script pushes `latest`, which is what the task definitions run while
+`api_image_tag` and `frontend_image_tag` are left at their defaults.

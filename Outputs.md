@@ -23,7 +23,7 @@ Every output on the root module, from `outputs.tf`.
 ## Not exported
 
 Several values you may expect are only available inside submodules or from
-Secrets Manager:
+Secrets Manager (every submodule output is listed on [[Submodules]]):
 
 - The ECS cluster name and the API/frontend service names. Reconstruct them as
   `<project_name>-<environment>-cluster`, `-api`, `-frontend`.

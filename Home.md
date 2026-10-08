@@ -18,6 +18,7 @@ the ECR repositories this module creates.
 - [[Architecture]] — how the pieces fit and how a request flows
 - [[Inputs]] — every root input variable
 - [[Outputs]] — every root output
+- [[Submodules]] — every submodule variable and output
 - [[Resources]] — every AWS resource the module creates
 - [[State-and-Backends]] — the S3 + DynamoDB backend and the bootstrap module
 - [[Azure-vs-AWS]] — honest comparison of the two deployment modules

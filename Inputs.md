@@ -1,7 +1,7 @@
 # Inputs
 
 Every input variable on the root module, from `variables.tf`. Submodule
-variables are not listed here — the root module supplies all of them.
+variables are on [[Submodules]] — the root module supplies all of them.
 
 ## General
 

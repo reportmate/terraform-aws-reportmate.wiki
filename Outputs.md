@@ -4,7 +4,7 @@ Every output on the root module, from `outputs.tf`.
 
 | Name | Value | Notes |
 |---|---|---|
-| `api_url` | `http://<alb-dns>/api` | Literal `http://` prefix, built from the ALB DNS name regardless of whether TLS is configured. The messaging module appends `/v1/negotiate` to this. |
+| `api_url` | `http://<alb-dns>/api` | Literal `http://` prefix, built from the ALB DNS name regardless of whether TLS is configured. Port 80 only redirects to 443, so a client must follow that redirect. The root module appends `/v1/negotiate` to this for the messaging module. |
 | `frontend_url` | `http://<alb-dns>` | Same caveat about the scheme. |
 | `ecr_api_repository_url` | ECR repository URI for API images | Repository name is `<project_name>-api`. |
 | `ecr_frontend_repository_url` | ECR repository URI for frontend images | Repository name is `<project_name>-frontend`. |

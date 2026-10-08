@@ -34,11 +34,17 @@ Read `terraform output frontend_url`, set `public_api_url` to the hostname users
 will actually type, and re-apply. The frontend task definition changes, which
 triggers a new deployment.
 
-## Sign-in redirects fail or Cognito rejects the callback
+## Sign-in fails or shows a configuration error
 
-`auth_callback_urls` and `auth_logout_urls` default to
-`http://localhost:3000/api/auth/callback/cognito` and `http://localhost:3000`.
-Cognito rejects any callback not in that list. Set both to your real hostname.
+The dashboard defaults to the Entra ID provider and throws when
+`AZURE_AD_CLIENT_ID`, `AZURE_AD_CLIENT_SECRET` or `AZURE_AD_TENANT_ID` is
+missing; the frontend task definition sets none of them, and the dashboard has
+no Cognito provider. Add the settings for a supported provider to the frontend
+task definition in `modules/containers`. See step 8 of [[Getting-Started]].
+
+If you add a Cognito-backed provider, note that `auth_callback_urls` and
+`auth_logout_urls` default to `http://localhost:3000/api/auth/callback/cognito`
+and `http://localhost:3000`. Cognito rejects any callback not in that list.
 
 ## Every `/api/auth/session` call returns 500
 
@@ -88,8 +94,9 @@ all match what Terraform creates:
 | `deploy-containers.sh` | `reportmate-prod-cluster` | correct only if `project_name = reportmate` and `environment = prod` |
 | `deploy-demo-loop.sh` | `reportmate-prod-cluster` | same |
 
-`deploy-containers.sh` also builds the frontend from `$MONO_ROOT/apps/www`, two
-directories above the repo root — a path that only exists in the monorepo. Use
+`deploy-containers.sh` also builds the frontend from `$MONO_ROOT/apps/www`, and
+`deploy-demo-loop.sh` builds from `scripts/Dockerfile.demo-loop`, both two
+directories above the repo root — paths that only exist in the monorepo. Use
 the scripts as a reference for the AWS CLI invocations rather than running them
 unmodified.
 

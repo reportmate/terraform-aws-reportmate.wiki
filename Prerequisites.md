@@ -23,8 +23,8 @@ APIs, S3 buckets, SQS queues, Secrets Manager secrets, EventBridge Scheduler
 schedules, and AWS Budgets. In practice this is close to administrator access
 on a dedicated account.
 
-Two things are account-scoped rather than region-scoped and will collide if you
-deploy twice into the same account:
+Two kinds of name are global across all AWS accounts, so they collide on a
+second deployment with the same names:
 
 - The Cognito hosted-UI domain, which is `<project_name>-<environment>` —
   globally unique across all AWS accounts.
@@ -45,9 +45,9 @@ the first two AZs returned by `aws_availability_zones` unless you override
 ## State backend
 
 `versions.tf` declares an S3 backend with no inline configuration, so
-`terraform init` will fail until you supply `bucket`, `key`, `region`, and
-`dynamodb_table`. The `bootstrap/` module creates both. See
-[[State-and-Backends]].
+`terraform init` needs `bucket`, `key` and `region` supplied, plus
+`dynamodb_table` for state locking. The `bootstrap/` module creates the bucket
+and the lock table. See [[State-and-Backends]].
 
 ## Required variables
 

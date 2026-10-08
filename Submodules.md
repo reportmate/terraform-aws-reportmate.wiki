@@ -345,8 +345,9 @@ Called from the root module as `module.storage`.
   resource declares only an `ACTUAL` notification at 100%, and is created only
   when `alert_email` is non-empty.
 - `demo-loop.api_url` is described as a public URL. The root module sets it to
-  `demo_loop_api_url` when that is non-empty and otherwise to the ALB base URL,
-  so payloads stay inside the VPC.
+  `demo_loop_api_url` when that is non-empty and otherwise to the ALB base URL.
+  The ALB is internet-facing, so those requests still leave the private
+  subnets through NAT.
 - `auth.nextauth_secret` and `auth.client_secret` are sensitive outputs that the
   root module does not re-export. Read them from Secrets Manager at
   `<project_name>-<environment>/nextauth-secret` and

@@ -28,13 +28,16 @@ own except a `data "aws_caller_identity"` lookup. Everything is in
 Terraform derives the order from references, but the shape is worth knowing
 because it explains a circularity you will notice reading `main.tf`:
 
-```
-networking -> monitoring -> secrets -> auth -> identity -> containers
-                        \-> database ------------------/
-                                       containers -> messaging
-                                       containers -> maintenance
-                                       containers -> demo-loop
-```
+- `networking` feeds `monitoring` (NAT gateway ids), `database`,
+  `containers`, `maintenance` and `demo-loop`.
+- `database` feeds `secrets` (the connection string), and `secrets` and `auth`
+  feed `identity` (secret ARNs) and `containers` (secret ARNs to inject).
+- `identity` feeds `containers`, `maintenance` and `demo-loop` (the two ECS
+  roles), and `containers` feeds `identity` the ECR repository URLs.
+- `containers` feeds `database` (the ECS tasks security group), `messaging`
+  (the API URL), and `maintenance` and `demo-loop` (the cluster and security
+  group).
+- `storage` stands alone.
 
 `database` takes `module.containers.ecs_tasks_security_group_id` in its
 `allowed_security_group_ids`, and `containers` takes
@@ -81,10 +84,11 @@ a cold start under database pressure would otherwise crash-loop the task.
 
 ## Secrets flow
 
-Nothing sensitive is put in a task definition's `environment` block. All eight
-secret values reach the containers through the ECS `secrets` mechanism, which
-means the *task execution role* fetches them from Secrets Manager at task
-start:
+Nothing sensitive is put in a task definition's `environment` block. The
+module creates eight secrets; five of them reach containers through the ECS
+`secrets` mechanism, which means the *task execution role* fetches them from
+Secrets Manager at task start. `db-password`, `cognito-client-id` and
+`cognito-client-secret` are stored but not injected into any container.
 
 | Container | Injected as |
 |---|---|
@@ -122,8 +126,9 @@ auto-deploys and throttles at 50 requests/second with a burst of 100.
 
 Note that the integration URI is built from `module.containers.api_url`, which
 is `http://<alb-dns>/api`, giving `http://<alb-dns>/api/v1/negotiate` — that
-path is matched by the `/api/v1/*` listener rule, so it lands on the API
-service.
+path is matched by the `/api/v1/*` listener rule on the 443 listener. The
+port 80 listener has no rules and answers every request with a 301 to HTTPS,
+so the integration only reaches the API if that redirect is followed.
 
 ## Scheduled maintenance
 
@@ -146,8 +151,9 @@ it into a container. Treat it as available plumbing, not an active path.
 
 ## Cost guardrails
 
-The module is unusually opinionated about cost visibility, which is worth
-knowing because two of the guardrails are silently disabled by default:
+The module is unusually opinionated about cost visibility. With the default
+empty `alert_email`, the budget is not created and the NAT alarms publish to a
+topic with no subscriber:
 
 - VPC Flow Logs to a private S3 bucket with a 30-day expiry — on by default.
 - A CloudWatch alarm on each NAT gateway's hourly `BytesOutToDestination`,

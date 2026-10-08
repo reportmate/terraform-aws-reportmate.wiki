@@ -60,7 +60,8 @@ output, not the README.
 
 DynamoDB-based locking means concurrent applies from CI and a laptop will
 block rather than corrupt each other. Nothing in the module sets
-`use_lockfile`, so the DynamoDB table is genuinely required, not optional.
+`use_lockfile`, so the DynamoDB table is the only lock: leave `dynamodb_table`
+out of `backend.hcl` and state is not locked at all.
 
 ## Multiple environments
 

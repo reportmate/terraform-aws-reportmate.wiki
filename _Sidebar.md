@@ -12,6 +12,15 @@
 - [[Azure-vs-AWS]]
 - [[Troubleshooting]]
 
+### Other wikis
+
+- [reportmate-api](https://github.com/reportmate/reportmate-api/wiki)
+- [reportmate-app-web](https://github.com/reportmate/reportmate-app-web/wiki)
+- [reportmate-client-win](https://github.com/reportmate/reportmate-client-win/wiki)
+- [reportmate-client-mac](https://github.com/reportmate/reportmate-client-mac/wiki)
+- [terraform-azurerm-reportmate](https://github.com/reportmate/terraform-azurerm-reportmate/wiki)
+- [selfhosted-docker-reportmate](https://github.com/reportmate/selfhosted-docker-reportmate/wiki)
+
 ### Other repos
 
 - [reportmate-api](https://github.com/reportmate/reportmate-api)

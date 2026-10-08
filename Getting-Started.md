@@ -89,6 +89,10 @@ Then force a rollout on each service. The cluster is
 aws ecs update-service --cluster <project>-<env>-cluster --service <project>-<env>-api --force-new-deployment --region <region>
 ```
 
+```
+aws ecs update-service --cluster <project>-<env>-cluster --service <project>-<env>-frontend --force-new-deployment --region <region>
+```
+
 ## 6. Point the frontend at its real hostname
 
 Read the ALB hostname out of the outputs.
@@ -113,13 +117,22 @@ apply. Until you do, the port 443 listener speaks plain HTTP while the port 80
 listener unconditionally redirects to `https://` — so a browser hitting port 80
 ends up talking TLS to a non-TLS listener.
 
-## 8. Add users
+## 8. Configure sign-in
 
-Authentication is a Cognito user pool with two groups, `admin` and `user`.
-Neither the pool nor the groups are populated by Terraform. Create users in the
-Cognito console or with the AWS CLI, add them to a group, and set
-`auth_callback_urls` and `auth_logout_urls` to your real hostname — the
-defaults point at `localhost:3000`.
+The module creates a Cognito user pool with two empty groups, `admin` and
+`user`, and stores the app client id and secret in Secrets Manager. It does not
+connect the dashboard to it. The dashboard's NextAuth configuration
+(`lib/auth.ts` in reportmate-app-web) offers Entra ID (`azure-ad`, the default
+when `AUTH_PROVIDERS` is unset), Google, and a credentials provider that
+rejects every login; it has no Cognito provider. The frontend task definition
+sets none of `AUTH_PROVIDERS`, `AZURE_AD_CLIENT_ID`, `AZURE_AD_CLIENT_SECRET`
+or `AZURE_AD_TENANT_ID`, so sign-in does not work until you add the settings
+for a provider the dashboard supports to the frontend task definition in
+`modules/containers`.
+
+If you add a Cognito-backed provider yourself, set `auth_callback_urls` and
+`auth_logout_urls` to your real hostname — the defaults point at
+`localhost:3000`.
 
 ## Convenience scripts
 
@@ -139,6 +152,8 @@ What each one does:
   `latest`) and pushing it under a timestamp tag plus `latest`. For the
   frontend it builds the dashboard with `NEXT_PUBLIC_DEMO_MODE=true` and
   pushes it the same way.
+- `deploy-containers.sh` builds the frontend from `apps/www` two directories
+  above this repo (a monorepo path).
 - `deploy-demo-loop.sh` builds the demo-loop image from
   `scripts/Dockerfile.demo-loop` two directories above this repo (a monorepo
   path), pushes it, and rolls the demo-loop service.

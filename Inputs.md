@@ -88,7 +88,7 @@ The NextAuth session secret is not an input — Terraform generates it.
 | Name | Type | Default | Required | Description |
 |---|---|---|---|---|
 | `enable_demo_loop` | bool | `false` | no | Provision the synthetic-data generator service. Also sets `NEXT_PUBLIC_DEMO_MODE` on the frontend. Intended only for a public demo deployment. |
-| `demo_loop_api_url` | string | `""` | no | Where the demo loop posts. Empty falls back to the ALB base URL so traffic stays inside the VPC. |
+| `demo_loop_api_url` | string | `""` | no | Where the demo loop posts. Empty falls back to the ALB base URL, `http://<alb-dns>`, bypassing any CDN in front. The ALB is internet-facing, so the requests still leave the private subnets through NAT. |
 
 The demo-loop batch size, interval, and device count are submodule variables
 (15, 120s, 1800s, 300 devices) and are not surfaced on the root module.

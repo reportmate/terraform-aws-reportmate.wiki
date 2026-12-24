@@ -7,6 +7,10 @@ repositories for the images, Secrets Manager entries, a Cognito user pool, an
 API Gateway WebSocket API, a scheduled maintenance task, and CloudWatch
 logging with SNS alerting.
 
+That is the default shape. Deploying into an existing VPC, running without NAT,
+ECS Express Mode instead of the ALB, Entra ID sign-in instead of Cognito, and a
+CDN-only origin are options; see [[Inputs]].
+
 This repo provisions infrastructure only. It does not build container images —
 the API and frontend images come from the application repos and are pushed to
 the ECR repositories this module creates.

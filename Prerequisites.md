@@ -7,13 +7,13 @@ What you need in place before running `terraform init` on this module.
 | Tool | Constraint | Where it comes from |
 |---|---|---|
 | Terraform | `>= 1.5` | `versions.tf` `required_version` |
-| AWS provider | `~> 5.0` | `versions.tf` `required_providers` |
+| AWS provider | `>= 6.71, < 7.0` | `versions.tf` `required_providers` |
 | Random provider | `~> 3.1` | `versions.tf` `required_providers` |
 | AWS CLI | any recent version | Used by the scripts in `scripts/` and for ECR login |
 | Docker | any recent version | Only needed to push images to ECR |
 
-The `bootstrap/` module pins the same Terraform and AWS provider constraints
-but does not use the random provider.
+The `bootstrap/` module uses the same Terraform constraint but pins the AWS
+provider at `~> 5.0`, and does not use the random provider.
 
 ## AWS account
 
@@ -27,10 +27,11 @@ Two kinds of name are global across all AWS accounts, so they collide on a
 second deployment with the same names:
 
 - The Cognito hosted-UI domain, which is `<project_name>-<environment>` —
-  globally unique across all AWS accounts.
+  globally unique across all AWS accounts (only when `enable_cognito` is true,
+  the default).
 - S3 bucket names. The storage bucket is `<project_name>-<environment>-storage`
   and the bootstrap state bucket is `<project_name>-terraform-state`, both
-  globally unique. The VPC Flow Logs bucket appends your account id, so it does
+  globally unique (`storage_bucket_name` overrides the first). The VPC Flow Logs bucket appends your account id, so it does
   not collide.
 
 Change `project_name` or `environment` to deploy more than one copy.
@@ -51,7 +52,7 @@ and the lock table. See [[State-and-Backends]].
 
 ## Required variables
 
-Four root variables have no default and must be supplied before any plan will
+Three root variables have no default and must be supplied before any plan will
 succeed:
 
 | Variable | Why |
@@ -59,11 +60,12 @@ succeed:
 | `db_password` | RDS admin password; also written to Secrets Manager |
 | `api_internal_secret` | Shared secret for frontend-to-API calls |
 | `client_passphrase` | Passphrase endpoint agents authenticate with |
-| `public_api_url` | The hostname the browser uses to reach the API |
 
-`public_api_url` is a chicken-and-egg problem on a first apply: it is baked
-into the frontend task definition as `API_BASE_URL` and `NEXTAUTH_URL`, but the
-ALB DNS name does not exist until after the apply. See [[Getting-Started]].
+In the default `ingress_mode = "alb"`, `public_api_url`, the URL the browser
+uses to reach the API, must also be set. It is a chicken-and-egg problem on a
+first apply: it is baked into the frontend task definition as `API_BASE_URL`
+(and as `NEXTAUTH_URL` when `public_url` is empty), but the ALB DNS name does
+not exist until after the apply. See [[Getting-Started]].
 
 ## Container images
 

@@ -14,11 +14,11 @@ own except a `data "aws_caller_identity"` lookup. Everything is in
 | `networking` | VPC, public/private subnets, IGW, NAT, route tables, VPC endpoints, flow logs |
 | `monitoring` | CloudWatch log groups, SNS alert topic, cost budget, NAT egress alarm |
 | `database` | RDS PostgreSQL 16, subnet group, database security group |
-| `secrets` | Five Secrets Manager entries |
+| `secrets` | Five Secrets Manager entries, plus Entra ID and Application Insights ones when used |
 | `storage` | SQS ingest queue + DLQ, general-purpose S3 bucket |
-| `auth` | Cognito user pool, hosted-UI domain, app client, groups, auth secrets |
-| `identity` | ECS task execution role and ECS task role |
-| `containers` | ECR repos, ECS cluster, ALB, target groups, task definitions, services, autoscaling |
+| `auth` | Cognito user pool, hosted-UI domain, app client, groups, auth secrets (only when `enable_cognito`) |
+| `identity` | ECS task execution role and ECS task role, plus the ECS infrastructure role in express mode |
+| `containers` | ECR repos, ECS cluster, and either the ALB, target groups, task definitions, services and autoscaling, or the Express Mode services |
 | `messaging` | API Gateway v2 WebSocket API for real-time events |
 | `maintenance` | Nightly database-cleanup task on EventBridge Scheduler |
 | `demo-loop` | Optional synthetic-data generator service |
@@ -33,7 +33,7 @@ because it explains a circularity you will notice reading `main.tf`:
 - `database` feeds `secrets` (the connection string), and `secrets` and `auth`
   feed `identity` (secret ARNs) and `containers` (secret ARNs to inject).
 - `identity` feeds `containers`, `maintenance` and `demo-loop` (the two ECS
-  roles), and `containers` feeds `identity` the ECR repository URLs.
+  roles).
 - `containers` feeds `database` (the ECS tasks security group), `messaging`
   (the API URL), and `maintenance` and `demo-loop` (the cluster and security
   group).
@@ -47,23 +47,39 @@ given — the database-side ingress rule is what actually opens port 5432.
 
 ## Network topology
 
-One VPC, `10.0.0.0/16` by default, across two availability zones.
+By default the module creates one VPC, `10.0.0.0/16`, across two availability
+zones.
 
 - Public subnets, `cidrsubnet(vpc_cidr, 8, 0..N)`. Hold the ALB and the NAT
   gateways. Routed to the internet gateway.
 - Private subnets, `cidrsubnet(vpc_cidr, 8, 100..100+N)`. Hold the ECS tasks
-  and RDS. `assign_public_ip = false` on every task.
-- One NAT gateway by default, shared by both private route tables. With
+  and RDS. Tasks get no public IP.
+- One NAT gateway, shared by both private route tables. With
   `enable_multi_az_nat = true` each AZ gets its own NAT and its own default
   route, which avoids cross-AZ NAT data transfer and survives an AZ outage.
 
-There is always a free S3 gateway endpoint on the private route tables so S3
-traffic does not traverse NAT. Interface endpoints for `ecr.api`, `ecr.dkr`,
-`logs`, and `secretsmanager` are opt-in via `enable_vpc_endpoints`, because
-each interface endpoint is billed per AZ per hour whether or not it saves NAT
-egress.
+Each of these is a default that can be changed:
+
+- `existing_vpc_id` deploys into a VPC another Terraform root owns. The module
+  creates no VPC, internet gateway or NAT there; each tier uses either existing
+  subnet IDs or CIDRs for subnets the module creates.
+- `enable_nat_gateway = false` removes NAT from the module's own VPC, and
+  `tasks_in_public_subnets = true` (required with it) runs the tasks in the
+  public subnets with public IPs. RDS stays private.
+- `ingress_mode = "express"` runs the API and frontend as ECS Express Mode
+  services in the public subnets with public IPs, with AWS-managed load
+  balancers in place of the module's ALB.
+
+A free S3 gateway endpoint on the private route tables keeps S3 traffic off NAT;
+`enable_s3_gateway_endpoint = false` turns it off, and it is skipped when every
+private subnet was supplied by the VPC owner. Interface endpoints for `ecr.api`,
+`ecr.dkr`, `logs`, and `secretsmanager` are opt-in via `enable_vpc_endpoints`,
+because each interface endpoint is billed per AZ per hour whether or not it
+saves NAT egress.
 
 ## Request flow
+
+In the default `alb` mode:
 
 1. A browser or an endpoint agent resolves the ALB DNS name.
 2. Port 80 redirects to 443 with a 301. Port 443 forwards to the frontend
@@ -82,40 +98,55 @@ target group probes `/`. The API container additionally has a container-level
 deliberately generous, because `/api/v1/health` opens a database connection and
 a cold start under database pressure would otherwise crash-loop the task.
 
+With `cdn_origin_restriction` set, the ALB accepts only HTTPS from the CDN's
+prefix list and answers 403 to any request without the shared origin header.
+
+In express mode the API and frontend are separate AWS-managed HTTPS hostnames
+with no path routing.
+
 ## Secrets flow
 
-Nothing sensitive is put in a task definition's `environment` block. The
-module creates eight secrets; five of them reach containers through the ECS
-`secrets` mechanism, which means the *task execution role* fetches them from
-Secrets Manager at task start. `db-password`, `cognito-client-id` and
+The module's own secrets are never put in a task definition's `environment`
+block. By default it creates eight secrets; six of them reach containers through
+the ECS `secrets` mechanism, which means the *task execution role* fetches them
+from Secrets Manager at task start. Only `cognito-client-id` and
 `cognito-client-secret` are stored but not injected into any container.
 
 | Container | Injected as |
 |---|---|
 | api | `DATABASE_URL`, `API_INTERNAL_SECRET`, `REPORTMATE_PASSPHRASE` |
 | frontend | `API_INTERNAL_SECRET`, `KIOSK_TOKENS`, `NEXTAUTH_SECRET` |
-| maintenance | `DATABASE_URL` |
+| maintenance | `DATABASE_URL`, `DB_PASS` |
 | demo-loop | `REPORTMATE_PASSPHRASE` |
 
-The execution role's inline policy grants `secretsmanager:GetSecretValue` on
-exactly the ARNs the root module passes it — the five from `secrets` plus the
-three from `auth`.
+With `enable_cognito = false` the frontend also gets `AZURE_AD_CLIENT_SECRET`,
+and with `applicationinsights_connection_string` set the API also gets
+`APPLICATIONINSIGHTS_CONNECTION_STRING`. `api_extra_secrets` and
+`frontend_extra_secrets` inject secrets you already have.
 
-`NEXTAUTH_SECRET` is generated by Terraform (`random_password`, 64 characters)
-rather than supplied. Without it NextAuth raises `MissingSecretError` and every
+The execution role's inline policy grants `secretsmanager:GetSecretValue` on
+exactly the secret ARNs the deployment creates or is given (eight by default).
+
+With Cognito, `NEXTAUTH_SECRET` is generated by Terraform (`random_password`, 64
+characters). With Entra ID it is `nextauth_secret`, or generated when that is
+empty. Without it NextAuth raises `MissingSecretError` and every
 `/api/auth/session` call returns 500, which gates the entire dashboard.
 
 ## Authentication
 
-Cognito, not Entra ID. The user pool uses email as the username attribute,
+Cognito by default. The user pool uses email as the username attribute,
 requires 12-character passwords with all four character classes, has optional
 software-token MFA, and runs advanced security in `ENFORCED` mode. The web app
 client uses the authorization-code flow with a client secret and the `openid`,
 `email`, and `profile` scopes; access and id tokens last one hour, refresh
-tokens 30 days.
+tokens 30 days. Two groups exist, `admin` and `user`. Terraform creates the
+groups but not the memberships. The dashboard has no Cognito provider, so this
+pool is not connected to it.
 
-Two groups exist, `admin` and `user`. Terraform creates the groups but not the
-memberships.
+With `enable_cognito = false` there is no user pool, and the frontend is wired
+for Microsoft Entra ID from the `azure_ad_*` and `public_url` inputs.
+Separately, `api_oidc_enabled`, `api_oidc_issuers` and `api_oidc_audiences` let
+the API accept OIDC bearer tokens.
 
 ## Real-time events
 
@@ -124,18 +155,19 @@ memberships.
 integration whose URI is `<api_url>/v1/negotiate`. The `production` stage
 auto-deploys and throttles at 50 requests/second with a burst of 100.
 
-Note that the integration URI is built from `module.containers.api_url`, which
-is `http://<alb-dns>/api`, giving `http://<alb-dns>/api/v1/negotiate` — that
-path is matched by the `/api/v1/*` listener rule on the 443 listener. The
-port 80 listener has no rules and answers every request with a 301 to HTTPS,
-so the integration only reaches the API if that redirect is followed.
+The integration URI is built from `module.containers.api_url` (`http://<alb-dns>/api`
+in `alb` mode, the Express URL plus `/api` in express mode). The integration
+does not work against the current API: it POSTs without credentials to a
+GET-only, authenticated route.
 
 ## Scheduled maintenance
 
 `modules/maintenance` builds a separate ECR repository and a Fargate task
 definition, and runs it once a day at 02:00 UTC via EventBridge Scheduler. The
-task gets `EVENT_RETENTION_DAYS` and `DATABASE_URL`, and runs in the private
-subnets with the ECS tasks security group. The scheduler has its own IAM role
+task gets the environment variables `EVENT_RETENTION_DAYS`, `DB_HOST`,
+`DB_NAME` and `DB_USER` and the secrets `DATABASE_URL` and `DB_PASS`. It runs
+with the ECS tasks security group in the private subnets, or in the public
+subnets with a public IP when `tasks_in_public_subnets` is true. The scheduler has its own IAM role
 allowed only to `ecs:RunTask` on that task definition and to `iam:PassRole` on
 the two ECS roles.
 
@@ -166,11 +198,12 @@ The SNS topic policy explicitly allows `budgets.amazonaws.com` and
 
 ## Autoscaling
 
-Both the API and frontend services get an Application Auto Scaling target of
-min 1 / max 5 tasks with a target-tracking policy on
-`ECSServiceAverageCPUUtilization` at 70%, 60s scale-out cooldown and 300s
-scale-in cooldown. These bounds are hardcoded in `modules/containers`, not
-exposed as variables.
+Both the API and frontend services scale on average CPU. Task counts default to
+1-5 and are set with the `api_min_count`, `api_max_count`,
+`frontend_min_count` and `frontend_max_count` inputs; the 70% CPU target is
+fixed. In `alb` mode this is an Application Auto Scaling target-tracking policy
+with a 60s scale-out cooldown and 300s scale-in cooldown; express mode uses the
+Express service's own scaling settings.
 
 ## Tagging
 

@@ -13,7 +13,7 @@ README.
 
 ## Browser gets a TLS error or a connection reset on HTTPS
 
-The port 80 listener always redirects to `https://` on port 443. The port 443
+This applies to `ingress_mode = "alb"`. The port 80 listener always redirects to `https://` on port 443. The port 443
 listener only speaks HTTPS when `acm_certificate_arn` is non-empty; otherwise
 it is configured as a plain HTTP listener on port 443. So with no certificate,
 any request to port 80 gets redirected into a TLS handshake against a listener
@@ -25,10 +25,11 @@ certificate is requested.
 
 ## Dashboard loads but every API call goes to the wrong host
 
-`public_api_url` is written into the frontend task definition as `API_BASE_URL`
-and `NEXTAUTH_URL`. It is a required variable with no default, and on a first
-apply you do not yet know the ALB DNS name. If it is still set to a placeholder,
-the server-rendered HTML will point the browser at that placeholder.
+`public_api_url` is written into the frontend task definition as `API_BASE_URL`,
+and as `NEXTAUTH_URL` when `public_url` is empty. It is required in `alb` mode,
+and on a first apply you do not yet know the ALB DNS name. If it is still set to
+a placeholder, the server-rendered HTML will point the browser at that
+placeholder.
 
 Read `terraform output frontend_url`, set `public_api_url` to the hostname users
 will actually type, and re-apply. The frontend task definition changes, which
@@ -36,22 +37,25 @@ triggers a new deployment.
 
 ## Sign-in fails or shows a configuration error
 
-The dashboard defaults to the Entra ID provider and throws when
-`AZURE_AD_CLIENT_ID`, `AZURE_AD_CLIENT_SECRET` or `AZURE_AD_TENANT_ID` is
-missing; the frontend task definition sets none of them, and the dashboard has
-no Cognito provider. Add the settings for a supported provider to the frontend
-task definition in `modules/containers`. See step 8 of [[Getting-Started]].
+With the default `enable_cognito = true`, the frontend task gets no sign-in
+provider settings. The dashboard then defaults to the Entra ID provider and
+throws because `AZURE_AD_CLIENT_ID`, `AZURE_AD_CLIENT_SECRET` and
+`AZURE_AD_TENANT_ID` are missing; it has no Cognito provider. Set
+`enable_cognito = false` and the Entra inputs as in step 8 of
+[[Getting-Started]].
 
-If you add a Cognito-backed provider, note that `auth_callback_urls` and
-`auth_logout_urls` default to `http://localhost:3000/api/auth/callback/cognito`
-and `http://localhost:3000`. Cognito rejects any callback not in that list.
+With Entra ID already enabled, check that the app registration's redirect URI is
+`<public_url>/api/auth/callback/azure-ad` and that `public_url` is the address
+users actually open.
 
 ## Every `/api/auth/session` call returns 500
 
 NextAuth raises `MissingSecretError` (`NO_SECRET`) without `NEXTAUTH_SECRET`.
 The module generates that secret and injects it from Secrets Manager, so this
 should not happen — unless the execution role cannot read the secret. Check
-that `module.identity` received `module.auth.secret_arns`; the inline policy on
+that `module.identity` received the NextAuth secret ARN (from
+`module.auth[0].secret_arns` with Cognito, from `module.secrets.all_secret_arns`
+with Entra ID); the inline policy on
 the execution role grants `secretsmanager:GetSecretValue` on exactly the ARNs
 it was passed and nothing else.
 
@@ -59,8 +63,9 @@ it was passed and nothing else.
 
 The task execution role needs both `secretsmanager:GetSecretValue` and network
 reachability to the Secrets Manager endpoint. With `enable_vpc_endpoints = false`
-that means the NAT gateway must be healthy — the tasks are in private subnets
-with no public IP. If NAT is broken or you are in a region without the S3
+that means the NAT gateway must be healthy — by default the tasks are in private
+subnets with no public IP. (With `tasks_in_public_subnets = true` or express
+mode, the API and frontend tasks have public IPs and do not use NAT.) If NAT is broken or you are in a region without the S3
 gateway route working as expected, tasks will fail before your container ever
 starts. Setting `enable_vpc_endpoints = true` removes the NAT dependency for
 ECR, CloudWatch Logs, and Secrets Manager at a fixed hourly cost.
@@ -82,6 +87,10 @@ definitions reference `<repo-url>:<tag>` with `tag` defaulting to `latest`. The
 services cannot pull an image that does not exist. Push images, then force a new
 deployment.
 
+Caution: in `alb` mode the frontend health check probes `/`, which the current
+dashboard redirects to sign-in unless demo mode is on, so the frontend target
+can stay unhealthy even after the image is pushed.
+
 ## `scripts/*.sh` target a cluster that does not exist
 
 The scripts were extracted from a monorepo and carry hardcoded names that do not
@@ -99,13 +108,6 @@ all match what Terraform creates:
 directories above the repo root — paths that only exist in the monorepo. Use
 the scripts as a reference for the AWS CLI invocations rather than running them
 unmodified.
-
-## The GitHub Actions workflow never runs, or fails immediately
-
-`.github/workflows/terraform.yml` filters on `paths: ['infrastructure/aws/**']`
-and sets `TF_DIR: infrastructure/aws`. Neither exists in this repo. Fix both
-before relying on CI, and add `TF_VAR_public_api_url` to the plan and apply
-steps — it is required and the workflow does not currently pass it.
 
 ## `terraform destroy` refuses to delete the database
 
@@ -129,11 +131,11 @@ email subscription on the SNS topic they publish into a topic nobody reads.
 Three name collisions to expect:
 
 - The Cognito hosted-UI domain is `<project>-<env>` and is globally unique
-  across all AWS accounts.
+  across all AWS accounts (only with `enable_cognito = true`).
 - ECR repository names use `project_name` only, with no environment, so two
   environments in one account share repositories.
 - `<project>-<env>-storage` and `<project>-terraform-state` are globally unique
-  S3 bucket names.
+  S3 bucket names. `storage_bucket_name` overrides the first.
 
 Change `project_name` for the second deployment.
 
@@ -145,10 +147,9 @@ Change `project_name` for the second deployment.
   the endpoint security group allows 443 from the whole VPC CIDR instead.
 - The containers module's `database_security_group_id` variable is unused; the
   database module's own ingress rule is what opens 5432.
-- The identity module's `ecr_repository_arns` variable is unused. The root
-  module passes ECR repository *URLs* into it, not ARNs — harmless only because
-  nothing reads it.
-- Autoscaling bounds (1–5 tasks, 70% CPU) and the maintenance schedule
-  (02:00 UTC) are hardcoded in their submodules.
+- The 70% CPU autoscaling target and the maintenance schedule (02:00 UTC) are
+  hardcoded in their submodules. Task counts default to 1-5 and are set with
+  the `api_min_count`, `api_max_count`, `frontend_min_count` and
+  `frontend_max_count` inputs.
 - The SQS ingest queue is created and exported but not connected to any
   container by this module.

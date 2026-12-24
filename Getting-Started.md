@@ -36,10 +36,14 @@ cp terraform.tfvars.example terraform.tfvars
 ```
 
 Fill in `db_password`, `api_internal_secret`, and `client_passphrase` — the
-example file ships them as `CHANGE_ME`. The example file does not include
-`public_api_url`, which is also required; add it. For the very first apply you
-can point it at a placeholder such as `http://localhost:3000` and correct it in
-step 6.
+example file ships them as `CHANGE_ME`. The example sets `public_api_url` to a
+placeholder; change it (in step 6 if you do not know the ALB name yet). It may
+be empty with `ingress_mode = "express"`.
+
+The steps below follow the default `ingress_mode = "alb"` in the module's own
+VPC. The example file also has commented settings for an existing VPC, running
+without NAT, ECS Express Mode, Entra ID sign-in and a CDN-only origin; see
+[[Inputs]].
 
 For anything beyond a throwaway environment also set `acm_certificate_arn`,
 `alert_email`, and `db_multi_az`. Every variable is listed in [[Inputs]].
@@ -64,7 +68,9 @@ aws ecr get-login-password --region <region> | docker login --username AWS --pas
 ```
 
 The API image is built by the `reportmate-api` repo's CI and published to GHCR,
-so deploying it is a mirror rather than a build.
+so deploying it is a mirror rather than a build. That image is `linux/amd64`
+only, so `cpu_architecture = "ARM64"` needs arm64 images that you build
+yourself.
 
 ```
 docker pull --platform linux/amd64 ghcr.io/reportmate/reportmate-api:latest
@@ -76,10 +82,9 @@ For the frontend, build an image from
 [reportmate-app-web](https://github.com/reportmate/reportmate-app-web), tag it
 against `terraform output -raw ecr_frontend_repository_url`, and push. The
 dashboard is also published as `ghcr.io/reportmate/web` (tagged `latest` and
-with each release tag) and can be mirrored the same way as the API. That image
-is built with the Dockerfile defaults, so `NEXT_PUBLIC_DEMO_MODE` is compiled in
-as `false` and `NEXT_PUBLIC_API_BASE_URL` as empty; build your own when you need
-other build-time values.
+with each release tag) and can be mirrored the same way as the API. In that image
+`NEXT_PUBLIC_API_BASE_URL` is compiled in as empty; demo mode can be switched
+on at runtime.
 
 Then force a rollout on each service. The cluster is
 `<project_name>-<environment>-cluster` and the services are
@@ -95,7 +100,9 @@ aws ecs update-service --cluster <project>-<env>-cluster --service <project>-<en
 
 ## 6. Point the frontend at its real hostname
 
-Read the ALB hostname out of the outputs.
+Read the ALB hostname out of the outputs. (In express mode, set `public_url` to
+the `frontend_service_url` output or your own hostname and apply again
+instead.)
 
 ```
 terraform output frontend_url
@@ -112,6 +119,8 @@ NextAuth will reject callbacks. See [[Troubleshooting]].
 
 ## 7. Turn on TLS
 
+This applies to `alb` mode; Express Mode URLs are already HTTPS.
+
 Request an ACM certificate in the same region, set `acm_certificate_arn`, and
 apply. Until you do, the port 443 listener speaks plain HTTP while the port 80
 listener unconditionally redirects to `https://` — so a browser hitting port 80
@@ -119,20 +128,19 @@ ends up talking TLS to a non-TLS listener.
 
 ## 8. Configure sign-in
 
-The module creates a Cognito user pool with two empty groups, `admin` and
-`user`, and stores the app client id and secret in Secrets Manager. It does not
-connect the dashboard to it. The dashboard's NextAuth configuration
-(`lib/auth.ts` in reportmate-app-web) offers Entra ID (`azure-ad`, the default
-when `AUTH_PROVIDERS` is unset), Google, and a credentials provider that
-rejects every login; it has no Cognito provider. The frontend task definition
-sets none of `AUTH_PROVIDERS`, `AZURE_AD_CLIENT_ID`, `AZURE_AD_CLIENT_SECRET`
-or `AZURE_AD_TENANT_ID`, so sign-in does not work until you add the settings
-for a provider the dashboard supports to the frontend task definition in
-`modules/containers`.
+To sign in with Microsoft Entra ID, set `enable_cognito = false`,
+`azure_ad_client_id`, `azure_ad_tenant_id`, `azure_ad_client_secret` and
+`public_url`, and register `<public_url>/api/auth/callback/azure-ad` as the
+redirect URI on the app registration. `allowed_domains` and `nextauth_secret`
+are optional. Apply again after changing these.
 
-If you add a Cognito-backed provider yourself, set `auth_callback_urls` and
-`auth_logout_urls` to your real hostname — the defaults point at
-`localhost:3000`.
+The default (`enable_cognito = true`) creates a Cognito user pool with two empty
+groups, `admin` and `user`, and stores the app client id and secret in Secrets
+Manager, but the pool is not connected to the dashboard, which has no Cognito
+provider. Its NextAuth configuration (`lib/auth.ts` in reportmate-app-web)
+offers Entra ID (`azure-ad`, the default when `AUTH_PROVIDERS` is unset),
+Google, and a credentials provider that rejects every login, so sign-in does not
+work with the default settings.
 
 ## Convenience scripts
 

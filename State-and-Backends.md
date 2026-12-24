@@ -58,8 +58,8 @@ output, not the README.
 
 ## Locking
 
-DynamoDB-based locking means concurrent applies from CI and a laptop will
-block rather than corrupt each other. Nothing in the module sets
+DynamoDB-based locking means concurrent applies from two machines will block
+rather than corrupt each other. Nothing in the module sets
 `use_lockfile`, so the DynamoDB table is the only lock: leave `dynamodb_table`
 out of `backend.hcl` and state is not locked at all.
 
@@ -74,7 +74,8 @@ environment-scoped and will collide inside one account:
   account share the same `<project>-api`, `<project>-frontend`,
   `<project>-maintenance`, and `<project>-demo-loop` repositories.
 - The Cognito hosted-UI domain and the S3 bucket names are globally unique;
-  they do include the environment, so they will not collide across
+  they do include the environment (and `storage_bucket_name` can override the
+  storage bucket), so they will not collide across
   environments, but they will collide with any other AWS account that picked
   the same `project_name` and `environment`.
 
@@ -83,19 +84,11 @@ uglier names.
 
 ## CI
 
-`.github/workflows/terraform.yml` runs plan on pull requests and apply on
-pushes to `main`, using OIDC (`id-token: write`) to assume `secrets.AWS_ROLE_ARN`
-and reading `TF_VAR_db_password`, `TF_VAR_api_internal_secret`, and
-`TF_VAR_client_passphrase` from repository secrets. It also posts the plan as a
-PR comment and gates apply on a `production` GitHub environment.
-
-The workflow is not usable as-is in this repo: both its path filter and its
-`TF_DIR` point at `infrastructure/aws`, a directory that exists in the monorepo
-this module was extracted from but not here. As written the paths filter never
-matches, so the workflow never triggers; if you make it trigger, every step
-fails on a missing working directory. Set `TF_DIR` to `.` and the paths filter
-to something that matches this repo before relying on it. It also does not pass
-`TF_VAR_public_api_url`, which is a required variable.
+`.github/workflows/terraform.yml` runs on pull requests and pushes to `main`
+that change Terraform files or the workflow. It runs
+`terraform fmt -check -recursive`, then `terraform init -backend=false` and
+`terraform validate` in the root module and `bootstrap/`. It uses no cloud
+credentials and never plans or applies.
 
 ## Destroying
 

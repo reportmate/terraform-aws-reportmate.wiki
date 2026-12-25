@@ -160,7 +160,7 @@ The `alb` security group and its rules exist only in `alb` mode.
 | `aws_lb_listener.http` | 1 | Port 80, unconditional 301 to port 443 HTTPS. |
 | `aws_lb_listener.https` | 1 | Port 443. HTTPS with `ssl_policy` (default `ELBSecurityPolicy-TLS13-1-2-PQ-2025-09`) when `acm_certificate_arn` is set, otherwise plain HTTP. Default action forwards to the frontend target group, or returns 403 with `cdn_origin_restriction`. |
 | `aws_lb_target_group.api` | 1 | Port 8000, `target_type = ip`, health check `/api/v1/health`. |
-| `aws_lb_target_group.frontend` | 1 | Port 3000, `target_type = ip`, health check `/`. |
+| `aws_lb_target_group.frontend` | 1 | Port 3000, `target_type = ip`, health check `/api/healthz`. |
 | `aws_lb_listener_rule.api` | 1 | Priority 100, path pattern `/api/v1/*`, forwards to the API target group (and requires the origin header with `cdn_origin_restriction`). |
 | `aws_lb_listener_rule.frontend_cdn` | 0 or 1 | Priority 200, forwards requests carrying the origin header to the frontend. |
 

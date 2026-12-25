@@ -87,10 +87,6 @@ definitions reference `<repo-url>:<tag>` with `tag` defaulting to `latest`. The
 services cannot pull an image that does not exist. Push images, then force a new
 deployment.
 
-Caution: in `alb` mode the frontend health check probes `/`, which the current
-dashboard redirects to sign-in unless demo mode is on, so the frontend target
-can stay unhealthy even after the image is pushed.
-
 ## `scripts/*.sh` target a cluster that does not exist
 
 The scripts were extracted from a monorepo and carry hardcoded names that do not

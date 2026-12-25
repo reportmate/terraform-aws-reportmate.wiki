@@ -93,7 +93,7 @@ In the default `alb` mode:
    security group.
 
 Health checks: the API target group probes `/api/v1/health`, the frontend
-target group probes `/`. The API container additionally has a container-level
+target group probes `/api/healthz`. The API container additionally has a container-level
 `curl` health check with a 15s timeout, 5 retries, and a 90s start period —
 deliberately generous, because `/api/v1/health` opens a database connection and
 a cold start under database pressure would otherwise crash-loop the task.
